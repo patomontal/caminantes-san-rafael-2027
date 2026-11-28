@@ -433,12 +433,49 @@ function setSource(kind, text, btn) {
 const valuesOf = (res) => { const p = res && res.payload; if (!p || typeof p !== "object") return null; return p.values || (p.content && p.content.values) || null; };
 const hhmm = (ms) => new Date(ms).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
+/* Sitio web (fuera de claude.ai): lee la planilla compartida "cualquiera con el enlace" vía CSV. */
+function parseCSV(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+async function fetchTab(name) {
+  const url = "https://docs.google.com/spreadsheets/d/" + SHEET_ID + "/gviz/tq?tqx=out:csv&headers=1&sheet=" + encodeURIComponent(name);
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error("http " + r.status);
+  const t = await r.text();
+  if (/^\s*</.test(t)) throw new Error("no compartida");
+  const rows = parseCSV(t);
+  if (!rows.length || !rows[0].includes(name === "Menú" ? "Día" : "Actividad")) throw new Error("formato");
+  return rows;
+}
+async function loadPublic() {
+  setSource("", "Leyendo la planilla…");
+  try {
+    const [a, m] = await Promise.all([fetchTab("Actividades"), fetchTab("Menú")]);
+    setData(a, m);
+    setSource("live", "Planilla en vivo · leída " + hhmm(Date.now()), { label: "Actualizar", onClick: loadPublic });
+  } catch (e) {
+    setSource("err", "Copia guardada del 27/11: no se pudo leer la planilla (tiene que estar compartida como «cualquiera con el enlace»).", { label: "Reintentar", onClick: loadPublic });
+  }
+}
+
 setData(FALLBACK_ACT, FALLBACK_MENU);
 
 (async () => {
   let mcp = null;
   try { mcp = window.claude && window.claude.use ? await window.claude.use("mcp") : null; } catch (e) { mcp = null; }
-  if (!mcp) { setSource("", "Copia guardada del 27/11 (sin conexión a la planilla)"); return; }
+  if (!mcp) { loadPublic(); return; }
   setSource("", "Conectando con la planilla…");
   const SERVER = "Google Sheets";
   const reqs = { act: { spreadsheetId: SHEET_ID, range: "Actividades!A1:S" }, menu: { spreadsheetId: SHEET_ID, range: "Menú!A1:F" } };
