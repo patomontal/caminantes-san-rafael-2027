@@ -104,7 +104,8 @@ function aplicarActividades(hoja, tablas, log) {
     });
     const e = col('Estado');
     if (fila[e] !== 'No requiere ficha') {
-      const completa = ['Objetivos', 'Desarrollo', 'Recupero', 'Riesgo'].every(k => fila[col(k)]);
+      const completa = ['Objetivos', 'Desarrollo', 'Recupero'].every(k => fila[col(k)]) &&
+        Boolean(fila[col('Riesgo')] || fila[col('Detalle de riesgo')]);
       fila[e] = completa ? 'Completa' : 'Pendiente';
     }
   });
